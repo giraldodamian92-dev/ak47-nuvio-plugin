@@ -1,15 +1,17 @@
 {
   "name": "AK47 Sports Repo",
   "version": "1.0.0",
-  "description": "Repositorio personal de AK47 Sports en vivo",
-  "providers": [
+  "scrapers": [
     {
       "id": "ak47sports",
       "name": "AK47 Sports Live",
-      "description": "Partidos y canales deportivos en directo desde AK47 Sports",
+      "description": "Partidos y canales deportivos en vivo desde AK47 Sports.",
       "version": "1.0.0",
-      "type": ["tv", "movie"],
-      "url": "https://raw.githubusercontent.com/giraldodamian92-dev/ak47-nuvio-plugin/main/ak47sports.js"
+      "author": "giraldodamian92-dev",
+      "supportedTypes": ["movie", "tv"],
+      "filename": "ak47sports.js",
+      "enabled": true,
+      "contentLanguage": ["es"]
     }
   ]
 }
