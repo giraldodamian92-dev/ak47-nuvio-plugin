@@ -1,8 +1,17 @@
 const KEY_STR = "l9K5bT5xC1wP7pK1";
 const IV_STR  = "k5K4nN7oU8hL6l19";
-const SPORTS_URL = "https://hellobaba.site/sports.txt";
+const AK47_BASE = "https://alexander-4n8.pages.dev/";
 
-// Decodificador AES-128-CBC puro en JavaScript (funciona en cualquier versión de Nuvio sin depender de librerías externas)
+const M3U_SOURCES = [
+  "https://axsp.pages.dev/playlist.txt",
+  "https://fawasp.pages.dev/playlist.txt",
+  "https://raw.githubusercontent.com/drmlive/fancode-live-events/refs/heads/main/fancode.m3u",
+  "https://raw.githubusercontent.com/drmlive/sliv-live-events/refs/heads/main/sonyliv.m3u",
+  "https://raw.githubusercontent.com/siam3310/cdn-tv/refs/heads/main/siamcdnplaylist.m3u",
+  "https://cdn-toffee-playlist.pages.dev/ott_navigator.m3u"
+];
+
+// Decodificador AES-128-CBC puro en JavaScript
 const SBOX = [
   0x63,0x7c,0x77,0x7b,0xf2,0x6b,0x6f,0xc5,0x30,0x01,0x67,0x2b,0xfe,0xd7,0xab,0x76,
   0xca,0x82,0xc9,0x7d,0xfa,0x59,0x47,0xf0,0xad,0xd4,0xa2,0xaf,0x9c,0xa4,0x72,0xc0,
@@ -86,12 +95,12 @@ function decryptBlock(block, w) {
 
 function base64ToBytes(b64) {
   const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-  const clean = b64.replace(/[^A-Za-z0-9+/=]/g, "");
+  const clean = b64.replace(/^\uFEFF/, "").replace(/[^A-Za-z0-9+/=]/g, "");
   const len = clean.length;
   let pad = 0;
   if (clean[len - 1] === "=") pad++;
   if (clean[len - 2] === "=") pad++;
-  const bytes = new Uint8Array((len * 3) / 4 - pad);
+  const bytes = new Uint8Array(Math.floor((len * 3) / 4) - pad);
   let p = 0;
   for (let i = 0; i < len; i += 4) {
     const c1 = chars.indexOf(clean[i]);
@@ -106,9 +115,13 @@ function base64ToBytes(b64) {
 }
 
 function decryptAesCbc(base64Str) {
+  const trimmed = base64Str.trim();
+  if (trimmed.startsWith("[") || trimmed.startsWith("{") || trimmed.startsWith("#EXTM3U")) {
+    return trimmed;
+  }
   const keyBytes = new TextEncoder().encode(KEY_STR);
   const ivBytes = new TextEncoder().encode(IV_STR);
-  const cipherBytes = base64ToBytes(base64Str);
+  const cipherBytes = base64ToBytes(trimmed);
   const w = expandKey(keyBytes);
   const out = new Uint8Array(cipherBytes.length);
   let prev = ivBytes;
@@ -123,6 +136,92 @@ function decryptAesCbc(base64Str) {
   return new TextDecoder("utf-8").decode(unpadded);
 }
 
+function detectNetworkName(rawName, groupName, url) {
+  const combined = `${rawName} ${groupName} ${url}`;
+  const rules = [
+    [/disney\+?/i, "Disney+"],
+    [/espn\s*deportes/i, "ESPN Deportes"],
+    [/espn\s*premium/i, "ESPN Premium"],
+    [/espn\s*extra/i, "ESPN Extra"],
+    [/espn\s*2/i, "ESPN 2"],
+    [/espn\s*3/i, "ESPN 3"],
+    [/espn\s*4/i, "ESPN 4"],
+    [/\bespn\b/i, "ESPN"],
+    [/fox\s*sports\s*premium/i, "Fox Sports Premium"],
+    [/fox\s*sports\s*2/i, "Fox Sports 2"],
+    [/fox\s*sports\s*3/i, "Fox Sports 3"],
+    [/fox\s*deportes/i, "Fox Deportes"],
+    [/fox\s*sports/i, "Fox Sports"],
+    [/tnt\s*sports/i, "TNT Sports"],
+    [/win\s*sports\+?/i, "Win Sports+"],
+    [/\btudn\b/i, "TUDN"],
+    [/dsports|directv/i, "DSports (DirecTV)"],
+    [/tyc\s*sports/i, "TyC Sports"],
+    [/movistar/i, "Movistar+"],
+    [/dazn/i, "DAZN"],
+    [/bein\s*sports/i, "beIN Sports"],
+    [/sky\s*sports/i, "Sky Sports"],
+    [/gol\s*tv|gol\s*play/i, "GOL TV"],
+    [/telemundo/i, "Telemundo"],
+    [/vix/i, "ViX"],
+    [/paramount/i, "Paramount+"],
+    [/peacock/i, "Peacock"],
+    [/fancode/i, "FanCode"],
+    [/sonyliv|sony\s*ten/i, "SonyLIV"],
+    [/canal\s*5/i, "Canal 5 MX"]
+  ];
+  for (const [rx, label] of rules) {
+    if (rx.test(combined)) return label;
+  }
+  if (groupName && groupName.length <= 26 && !/live|events|playlist/i.test(groupName)) {
+    return groupName.trim();
+  }
+  return "Señal HD Directa";
+}
+
+function detectLanguage(text) {
+  const full = text.toLowerCase();
+  if (/\b(es|esp|español|espanol|latino|lat|win sports|tudn|dsports|directv|tyc|gol|movistar|espn deportes|fox deportes|telemundo|univision|vix|claro|caracol|rcn|disney|canal 5|azteca)\b/i.test(full)) {
+    return "🇪🇸/🇲🇽 Español Latino";
+  }
+  if (/\b(pt|br|portugues|sportv|premiere|globo|band|caze)\b/i.test(full)) {
+    return "🇧🇷 Portugués";
+  }
+  if (/\b(fr|francais|canal\+|rmc|bein fr)\b/i.test(full)) {
+    return "🇫🇷 Francés";
+  }
+  if (/\b(en|eng|english|uk|usa|sky sports|tnt|bt|nbc|cbs|peacock|paramount|tsn|fancode|sonyliv)\b/i.test(full)) {
+    return "🇺🇸/🇬🇧 Inglés";
+  }
+  return "🌐 Multi / Internacional";
+}
+
+function detectQuality(text) {
+  if (/4k|uhd|2160/i.test(text)) return "4K UHD";
+  if (/fhd|1080/i.test(text)) return "1080p Full HD";
+  if (/720/i.test(text)) return "720p HD";
+  return "HD";
+}
+
+function parsePipeUrl(rawLink) {
+  const parts = (rawLink || "").split("|");
+  const url = parts[0].trim();
+  const headers = {};
+  for (let i = 1; i < parts.length; i++) {
+    parts[i].split("&").forEach(pair => {
+      const eq = pair.indexOf("=");
+      if (eq > 0) {
+        const k = pair.slice(0, eq).trim();
+        const v = pair.slice(eq + 1).trim();
+        if (k.toLowerCase() === "user-agent") headers["User-Agent"] = decodeURIComponent(v);
+        else if (k.toLowerCase() === "referer" || k.toLowerCase() === "referrer") headers["Referer"] = decodeURIComponent(v);
+        else headers[k] = decodeURIComponent(v);
+      }
+    });
+  }
+  return { url, headers };
+}
+
 function parseM3U(m3uText) {
   const lines = m3uText.split(/\r?\n/);
   const list = [];
@@ -132,60 +231,168 @@ function parseM3U(m3uText) {
     if (!line) continue;
     if (line.startsWith("#EXTINF:")) {
       const nameMatch = line.match(/,(.*)$/);
-      current = { title: nameMatch ? nameMatch[1].trim() : "AK47 Live", headers: {} };
+      const groupMatch = line.match(/group-title="([^"]*)"/i);
+      current = {
+        title: nameMatch ? nameMatch[1].trim() : "Partido en vivo",
+        group: groupMatch ? groupMatch[1].trim() : "",
+        headers: {}
+      };
     } else if (line.startsWith("#EXTVLCOPT:") && current) {
       const opt = line.replace("#EXTVLCOPT:", "").trim();
       if (opt.startsWith("http-user-agent=")) current.headers["User-Agent"] = opt.replace("http-user-agent=", "");
       if (opt.startsWith("http-referrer=")) current.headers["Referer"] = opt.replace("http-referrer=", "");
     } else if (!line.startsWith("#") && current) {
-      const [url, pipeHeaders] = line.split("|");
-      current.url = url.trim();
-      if (pipeHeaders) {
-        pipeHeaders.split("&").forEach(pair => {
-          const [k, v] = pair.split("=");
-          if (k && v) current.headers[k.trim()] = decodeURIComponent(v.trim());
-        });
-      }
-      if (current.url) list.push(current);
+      const parsed = parsePipeUrl(line);
+      current.url = parsed.url;
+      Object.assign(current.headers, parsed.headers);
+      if (current.url.startsWith("http")) list.push(current);
       current = null;
     }
   }
   return list;
 }
 
+function extractSearchTokens(tmdbId) {
+  const raw = decodeURIComponent(String(tmdbId || "")).replace(/^ak47meta:/, "");
+  return raw
+    .toLowerCase()
+    .replace(/[^a-z0-9áéíóúñ\s]/gi, " ")
+    .split(/\s+/)
+    .filter(w => w.length >= 3 && !["vs", "del", "las", "los", "the", "live", "vivo", "fútbol", "futbol"].includes(w));
+}
+
+function matchesQuery(candidateText, tokens) {
+  if (!tokens || tokens.length === 0) return true;
+  const target = candidateText.toLowerCase();
+  return tokens.some(t => target.includes(t));
+}
+
+async function fetchAk47EncryptedJson(relativePath) {
+  const fullUrl = relativePath.startsWith("http")
+    ? relativePath
+    : AK47_BASE + relativePath.replace(/^\/+/, "");
+  const res = await fetch(fullUrl, { headers: { "User-Agent": "okhttp/4.9.3" } });
+  const text = (await res.text()).trim();
+  if (!text || text.startsWith("<") || text.length < 16) return null;
+  return JSON.parse(decryptAesCbc(text));
+}
+
 async function getStreams(tmdbId, mediaType, season, episode) {
+  const matchTitle = decodeURIComponent(String(tmdbId || "")).replace(/^ak47meta:/, "").trim() || "Transmisión en Vivo";
+  const tokens = extractSearchTokens(tmdbId);
+  const candidates = [];
+  const seenUrls = new Set();
+
+  // 1. Consultar fuente principal cifrada en 3 niveles (alexander-4n8.pages.dev)
   try {
-    const res = await fetch(SPORTS_URL, { headers: { "User-Agent": "okhttp/4.9.3" } });
-    const encrypted = await res.text();
-    const rawData = JSON.parse(decryptAesCbc(encrypted));
-    const list = Array.isArray(rawData) ? rawData : (rawData.data || rawData.categories || Object.values(rawData));
+    const events = await fetchAk47EncryptedJson("events.txt");
+    if (Array.isArray(events)) {
+      const visibleCats = events
+        .map(item => (typeof item.cat === "string" ? JSON.parse(item.cat) : item.cat))
+        .filter(c => c && c.visible === true && c.type === "custom" && c.api);
 
-    const results = [];
-    for (const item of list) {
-      const cat = item.cat || item;
-      if (!cat || String(cat.visible) === "false" || !cat.api) continue;
+      await Promise.all(
+        visibleCats.map(async cat => {
+          try {
+            const channels = await fetchAk47EncryptedJson(cat.api);
+            if (!Array.isArray(channels)) return;
 
-      const plRes = await fetch(cat.api, { headers: { "User-Agent": "okhttp/4.9.3" } });
-      let m3u = (await plRes.text()).trim();
-      if (!m3u.startsWith("#EXTM3U")) {
-        try { m3u = decryptAesCbc(m3u); } catch (_) {}
-      }
+            for (const entry of channels) {
+              const ch = typeof entry.channel === "string" ? JSON.parse(entry.channel) : entry.channel;
+              if (!ch || ch.visible !== true || !ch.links) continue;
 
-      const channels = parseM3U(m3u);
-      for (const ch of channels) {
-        results.push({
-          name: `AK47 - ${cat.name}`,
-          title: `🔴 ${ch.title}`,
-          url: ch.url,
-          quality: "HD",
-          headers: ch.headers
-        });
-      }
+              const combinedLabel = `${ch.name} ${cat.name}`;
+              if (!matchesQuery(combinedLabel, tokens)) continue;
+
+              const linksArr = await fetchAk47EncryptedJson(ch.links);
+              if (!Array.isArray(linksArr)) continue;
+
+              for (const s of linksArr) {
+                const { url, headers } = parsePipeUrl(s.link);
+                if (!url || seenUrls.has(url)) continue;
+                seenUrls.add(url);
+
+                const network = detectNetworkName(s.name || ch.name, cat.name, url);
+                candidates.push({
+                  network,
+                  eventTitle: ch.name.trim(),
+                  league: cat.name.trim(),
+                  lang: detectLanguage(`${ch.name} ${s.name} ${cat.name}`),
+                  quality: detectQuality(`${ch.name} ${s.name}`),
+                  url,
+                  headers,
+                  clearKey: s.api && s.api.includes(":") ? s.api : null
+                });
+              }
+            }
+          } catch (_) {}
+        })
+      );
     }
-    return results;
-  } catch (e) {
-    return [];
-  }
+  } catch (_) {}
+
+  // 2. Consultar fuentes M3U complementarias desde el dispositivo
+  await Promise.all(
+    M3U_SOURCES.map(async srcUrl => {
+      try {
+        const res = await fetch(srcUrl, {
+          headers: { "User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36" }
+        });
+        let text = (await res.text()).trim();
+        if (!text.startsWith("#EXTM3U")) {
+          try { text = decryptAesCbc(text); } catch (_) {}
+        }
+        const items = parseM3U(text);
+        for (const it of items) {
+          if (seenUrls.has(it.url)) continue;
+          if (!matchesQuery(`${it.title} ${it.group}`, tokens)) continue;
+          seenUrls.add(it.url);
+
+          const network = detectNetworkName(it.title, it.group, it.url);
+          candidates.push({
+            network,
+            eventTitle: it.title,
+            league: it.group || "Fútbol Internacional",
+            lang: detectLanguage(`${it.title} ${it.group}`),
+            quality: detectQuality(it.title),
+            url: it.url,
+            headers: it.headers,
+            clearKey: null
+          });
+        }
+      } catch (_) {}
+    })
+  );
+
+  // Ordenar poniendo primero las señales en Español Latino
+  candidates.sort((a, b) => (b.lang.includes("Español") ? 1 : 0) - (a.lang.includes("Español") ? 1 : 0));
+
+  // Formatear cada opción numerada con toda la información profesional
+  return candidates.map((c, idx) => {
+    const num = idx + 1;
+    const details = [
+      `📺 Cadena: ${c.network}`,
+      `⚽ Partido: ${c.eventTitle || matchTitle}`,
+      `🏆 Liga / Categoría: ${c.league}`,
+      `🎙️ Idioma: ${c.lang}  |  🎞️ ${c.quality}`,
+      c.clearKey ? `🔐 DRM ClearKey incluido` : `🟢 Señal directa (IP local)`
+    ].join("\n");
+
+    const streamItem = {
+      name: `Opción ${num}\n${c.network}`,
+      title: details,
+      url: c.url,
+      quality: c.quality,
+      headers: c.headers
+    };
+
+    if (c.clearKey) {
+      const [kid, key] = c.clearKey.split(":");
+      streamItem.drm = { clearKeys: { [kid.trim()]: key.trim() } };
+    }
+
+    return streamItem;
+  });
 }
 
 if (typeof module !== "undefined" && module.exports) {
