@@ -1,15 +1,48 @@
 {
   "name": "AK47 Sports Repo",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "scrapers": [
     {
-      "id": "ak47sports",
-      "name": "AK47 Sports Live",
-      "description": "Partidos y canales deportivos en vivo desde AK47 Sports.",
+      "id": "ak47_pelotalibre",
+      "name": "Pelota Libre TV",
+      "description": "Eventos y canales deportivos en vivo en español desde Pelota Libre.",
       "version": "1.0.0",
       "author": "giraldodamian92-dev",
       "supportedTypes": ["movie", "tv"],
-      "filename": "ak47sports.js",
+      "filename": "pelotalibre.js",
+      "enabled": true,
+      "contentLanguage": ["es"]
+    },
+    {
+      "id": "ak47_pirlotv",
+      "name": "Pirlo TV / RojaDirecta",
+      "description": "Agenda diaria de fútbol y deportes en vivo en español desde Pirlo TV.",
+      "version": "1.0.0",
+      "author": "giraldodamian92-dev",
+      "supportedTypes": ["movie", "tv"],
+      "filename": "pirlotv.js",
+      "enabled": true,
+      "contentLanguage": ["es"]
+    },
+    {
+      "id": "ak47_tudeporte",
+      "name": "TuDeporte.lat",
+      "description": "Transmisiones deportivas en vivo en español desde TuDeporte.lat.",
+      "version": "1.0.0",
+      "author": "giraldodamian92-dev",
+      "supportedTypes": ["movie", "tv"],
+      "filename": "tudeporte.js",
+      "enabled": true,
+      "contentLanguage": ["es"]
+    },
+    {
+      "id": "ak47_latino_oficial",
+      "name": "AK47 Canales Latinos",
+      "description": "Canales 24/7 en español (ESPN, Disney+, Fox Sports, TNT, DSports, TUDN, Win).",
+      "version": "1.0.0",
+      "author": "giraldodamian92-dev",
+      "supportedTypes": ["movie", "tv"],
+      "filename": "ak47latino.js",
       "enabled": true,
       "contentLanguage": ["es"]
     }
