@@ -2,16 +2,15 @@ const KEY_STR = "l9K5bT5xC1wP7pK1";
 const IV_STR  = "k5K4nN7oU8hL6l19";
 const AK47_BASE = "https://alexander-4n8.pages.dev/";
 
-const M3U_SOURCES = [
-  "https://axsp.pages.dev/playlist.txt",
-  "https://fawasp.pages.dev/playlist.txt",
-  "https://raw.githubusercontent.com/drmlive/fancode-live-events/refs/heads/main/fancode.m3u",
-  "https://raw.githubusercontent.com/drmlive/sliv-live-events/refs/heads/main/sonyliv.m3u",
-  "https://raw.githubusercontent.com/siam3310/cdn-tv/refs/heads/main/siamcdnplaylist.m3u",
-  "https://cdn-toffee-playlist.pages.dev/ott_navigator.m3u"
+const LATAM_PORTALS = [
+  { name: "Pelota Libre", url: "https://pelotalibreplus.pe/", referer: "https://pelotalibreplus.pe/" },
+  { name: "Pirlo TV",     url: "https://pirlotv.la/home.php", referer: "https://pirlotv.la/" },
+  { name: "TuDeporte",    url: "https://tudeporte.lat/",      referer: "https://tudeporte.lat/" }
 ];
 
-// Decodificador AES-128-CBC puro en JavaScript
+const UA_MOBILE = "Mozilla/5.0 (Linux; Android 13; SM-G991B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36";
+
+// Decodificador AES-128-CBC puro en JS (sin librerías externas)
 const SBOX = [
   0x63,0x7c,0x77,0x7b,0xf2,0x6b,0x6f,0xc5,0x30,0x01,0x67,0x2b,0xfe,0xd7,0xab,0x76,
   0xca,0x82,0xc9,0x7d,0xfa,0x59,0x47,0xf0,0xad,0xd4,0xa2,0xaf,0x9c,0xa4,0x72,0xc0,
@@ -114,6 +113,17 @@ function base64ToBytes(b64) {
   return bytes;
 }
 
+function decodeBase64Text(b64) {
+  try {
+    const normalized = b64.replace(/-/g, "+").replace(/_/g, "/");
+    const pad = normalized.length % 4;
+    const padded = pad ? normalized + "=".repeat(4 - pad) : normalized;
+    return new TextDecoder("utf-8").decode(base64ToBytes(padded));
+  } catch (_) {
+    return "";
+  }
+}
+
 function decryptAesCbc(base64Str) {
   const trimmed = base64Str.trim();
   if (trimmed.startsWith("[") || trimmed.startsWith("{") || trimmed.startsWith("#EXTM3U")) {
@@ -136,71 +146,38 @@ function decryptAesCbc(base64Str) {
   return new TextDecoder("utf-8").decode(unpadded);
 }
 
-function detectNetworkName(rawName, groupName, url) {
-  const combined = `${rawName} ${groupName} ${url}`;
+function detectLatamChannel(text) {
   const rules = [
-    [/disney\+?/i, "Disney+"],
-    [/espn\s*deportes/i, "ESPN Deportes"],
-    [/espn\s*premium/i, "ESPN Premium"],
-    [/espn\s*extra/i, "ESPN Extra"],
-    [/espn\s*2/i, "ESPN 2"],
-    [/espn\s*3/i, "ESPN 3"],
-    [/espn\s*4/i, "ESPN 4"],
-    [/\bespn\b/i, "ESPN"],
-    [/fox\s*sports\s*premium/i, "Fox Sports Premium"],
-    [/fox\s*sports\s*2/i, "Fox Sports 2"],
-    [/fox\s*sports\s*3/i, "Fox Sports 3"],
-    [/fox\s*deportes/i, "Fox Deportes"],
-    [/fox\s*sports/i, "Fox Sports"],
-    [/tnt\s*sports/i, "TNT Sports"],
-    [/win\s*sports\+?/i, "Win Sports+"],
-    [/\btudn\b/i, "TUDN"],
-    [/dsports|directv/i, "DSports (DirecTV)"],
-    [/tyc\s*sports/i, "TyC Sports"],
-    [/movistar/i, "Movistar+"],
-    [/dazn/i, "DAZN"],
-    [/bein\s*sports/i, "beIN Sports"],
-    [/sky\s*sports/i, "Sky Sports"],
-    [/gol\s*tv|gol\s*play/i, "GOL TV"],
-    [/telemundo/i, "Telemundo"],
-    [/vix/i, "ViX"],
-    [/paramount/i, "Paramount+"],
-    [/peacock/i, "Peacock"],
-    [/fancode/i, "FanCode"],
-    [/sonyliv|sony\s*ten/i, "SonyLIV"],
-    [/canal\s*5/i, "Canal 5 MX"]
+    [/disney\+?\s*(\d*)/i, (m) => `Disney+ ${m[1] || ""}`.trim()],
+    [/espn\s*deportes/i, () => "ESPN Deportes"],
+    [/espn\s*premium/i, () => "ESPN Premium"],
+    [/espn\s*extra/i, () => "ESPN Extra"],
+    [/espn\s*(\d+)/i, (m) => `ESPN ${m[1]}`],
+    [/\bespn\b/i, () => "ESPN"],
+    [/fox\s*sports\s*premium/i, () => "Fox Sports Premium"],
+    [/fox\s*sports\s*(\d+)/i, (m) => `Fox Sports ${m[1]}`],
+    [/fox\s*deportes/i, () => "Fox Deportes"],
+    [/fox\s*sports/i, () => "Fox Sports"],
+    [/tnt\s*sports/i, () => "TNT Sports"],
+    [/win\s*sports\+?/i, () => "Win Sports+"],
+    [/\btudn\b/i, () => "TUDN"],
+    [/dsports|directv/i, () => "DSports (DirecTV)"],
+    [/tyc\s*sports/i, () => "TyC Sports"],
+    [/movistar\s*laliga/i, () => "Movistar LaLiga"],
+    [/movistar/i, () => "Movistar+"],
+    [/dazn\s*laliga/i, () => "DAZN LaLiga"],
+    [/dazn/i, () => "DAZN España"],
+    [/gol\s*play|gol\s*tv/i, () => "GOL TV"],
+    [/telemundo/i, () => "Telemundo"],
+    [/vix/i, () => "ViX+"],
+    [/canal\s*5/i, () => "Canal 5 MX"],
+    [/azteca\s*7/i, () => "Azteca 7 MX"]
   ];
-  for (const [rx, label] of rules) {
-    if (rx.test(combined)) return label;
+  for (const [rx, fn] of rules) {
+    const m = text.match(rx);
+    if (m) return fn(m);
   }
-  if (groupName && groupName.length <= 26 && !/live|events|playlist/i.test(groupName)) {
-    return groupName.trim();
-  }
-  return "Señal HD Directa";
-}
-
-function detectLanguage(text) {
-  const full = text.toLowerCase();
-  if (/\b(es|esp|español|espanol|latino|lat|win sports|tudn|dsports|directv|tyc|gol|movistar|espn deportes|fox deportes|telemundo|univision|vix|claro|caracol|rcn|disney|canal 5|azteca)\b/i.test(full)) {
-    return "🇪🇸/🇲🇽 Español Latino";
-  }
-  if (/\b(pt|br|portugues|sportv|premiere|globo|band|caze)\b/i.test(full)) {
-    return "🇧🇷 Portugués";
-  }
-  if (/\b(fr|francais|canal\+|rmc|bein fr)\b/i.test(full)) {
-    return "🇫🇷 Francés";
-  }
-  if (/\b(en|eng|english|uk|usa|sky sports|tnt|bt|nbc|cbs|peacock|paramount|tsn|fancode|sonyliv)\b/i.test(full)) {
-    return "🇺🇸/🇬🇧 Inglés";
-  }
-  return "🌐 Multi / Internacional";
-}
-
-function detectQuality(text) {
-  if (/4k|uhd|2160/i.test(text)) return "4K UHD";
-  if (/fhd|1080/i.test(text)) return "1080p Full HD";
-  if (/720/i.test(text)) return "720p HD";
-  return "HD";
+  return "Señal Latina HD";
 }
 
 function parsePipeUrl(rawLink) {
@@ -222,49 +199,158 @@ function parsePipeUrl(rawLink) {
   return { url, headers };
 }
 
-function parseM3U(m3uText) {
-  const lines = m3uText.split(/\r?\n/);
-  const list = [];
-  let current = null;
-  for (const raw of lines) {
-    const line = raw.trim();
-    if (!line) continue;
-    if (line.startsWith("#EXTINF:")) {
-      const nameMatch = line.match(/,(.*)$/);
-      const groupMatch = line.match(/group-title="([^"]*)"/i);
-      current = {
-        title: nameMatch ? nameMatch[1].trim() : "Partido en vivo",
-        group: groupMatch ? groupMatch[1].trim() : "",
-        headers: {}
-      };
-    } else if (line.startsWith("#EXTVLCOPT:") && current) {
-      const opt = line.replace("#EXTVLCOPT:", "").trim();
-      if (opt.startsWith("http-user-agent=")) current.headers["User-Agent"] = opt.replace("http-user-agent=", "");
-      if (opt.startsWith("http-referrer=")) current.headers["Referer"] = opt.replace("http-referrer=", "");
-    } else if (!line.startsWith("#") && current) {
-      const parsed = parsePipeUrl(line);
-      current.url = parsed.url;
-      Object.assign(current.headers, parsed.headers);
-      if (current.url.startsWith("http")) list.push(current);
-      current = null;
-    }
-  }
-  return list;
-}
-
-function extractSearchTokens(tmdbId) {
+function extractTokens(tmdbId) {
   const raw = decodeURIComponent(String(tmdbId || "")).replace(/^ak47meta:/, "");
   return raw
     .toLowerCase()
     .replace(/[^a-z0-9áéíóúñ\s]/gi, " ")
     .split(/\s+/)
-    .filter(w => w.length >= 3 && !["vs", "del", "las", "los", "the", "live", "vivo", "fútbol", "futbol"].includes(w));
+    .filter(w => w.length >= 3 && !["vs", "del", "las", "los", "the", "live", "vivo", "fútbol", "futbol", "fc", "cf", "real", "club"].includes(w));
 }
 
-function matchesQuery(candidateText, tokens) {
-  if (!tokens || tokens.length === 0) return true;
-  const target = candidateText.toLowerCase();
-  return tokens.some(t => target.includes(t));
+function isMatchRelevant(text, tokens) {
+  if (!tokens || tokens.length === 0) return false;
+  const low = text.toLowerCase();
+  return tokens.some(t => low.includes(t));
+}
+
+// Extrae enlaces directos (.m3u8 / .mpd) y iframes desde reproductores latinos (la18hd, pelotalibre, pirlotv, tudeporte)
+async function resolvePlayerUrl(embedUrl, referer, depth = 0) {
+  if (!embedUrl || depth > 2) return null;
+  // Ignorar fuentes asiáticas
+  if (/migu|siamcdn|cctv|huya|douyu/i.test(embedUrl)) return null;
+
+  try {
+    // 1. Si trae ?r=BASE64 (como pelotalibreplus.pe/embed/eventos.html?r=...), decodificar primero
+    const rMatch = embedUrl.match(/[?&]r=([A-Za-z0-9+/=_-]+)/);
+    if (rMatch) {
+      const decoded = decodeBase64Text(rMatch[1]);
+      if (decoded.startsWith("http")) {
+        return resolvePlayerUrl(decoded, embedUrl, depth + 1);
+      }
+    }
+
+    // 2. Si ya es un stream directo
+    if (/\.(m3u8|mpd)(\?|$)/i.test(embedUrl)) {
+      return {
+        url: embedUrl,
+        headers: { "User-Agent": UA_MOBILE, "Referer": referer },
+        clearKey: null
+      };
+    }
+
+    // 3. Descargar HTML del reproductor embed con su Referer real
+    const res = await fetch(embedUrl, {
+      headers: {
+        "User-Agent": UA_MOBILE,
+        "Referer": referer,
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+      }
+    });
+    const html = await res.text();
+    const origin = new URL(embedUrl).origin + "/";
+
+    // Buscar claves ClearKey si es DASH (.mpd)
+    let clearKey = null;
+    const ckPair = html.match(/["']([0-9a-f]{32})["']\s*:\s*["']([0-9a-f]{32})["']/i);
+    if (ckPair) clearKey = `${ckPair[1]}:${ckPair[2]}`;
+
+    // Buscar URL directa .m3u8 o .mpd en variables JS (source, file, playbackURL, atob(...))
+    const directMatch = html.match(/["'](https?:\/\/[^"'\s<>]+\.(?:m3u8|mpd)[^"'\s<>]*)["']/i);
+    if (directMatch) {
+      return {
+        url: directMatch[1].replace(/\\\//g, "/"),
+        headers: { "User-Agent": UA_MOBILE, "Referer": origin },
+        clearKey
+      };
+    }
+
+    // Buscar enlaces codificados en atob("...")
+    for (const m of html.matchAll(/atob\(\s*["']([A-Za-z0-9+/=]{20,})["']\s*\)/g)) {
+      const dec = decodeBase64Text(m[1]);
+      if (dec.startsWith("http")) {
+        if (/\.(m3u8|mpd)/i.test(dec)) {
+          return {
+            url: dec,
+            headers: { "User-Agent": UA_MOBILE, "Referer": origin },
+            clearKey
+          };
+        }
+        const nested = await resolvePlayerUrl(dec, origin, depth + 1);
+        if (nested) return nested;
+      }
+    }
+
+    // Buscar iframe interno (ej. <iframe src="...">)
+    const iframeMatch = html.match(/<iframe[^>]+src=["']([^"']+)["']/i);
+    if (iframeMatch && !/google|facebook|ads|banner|chat/i.test(iframeMatch[1])) {
+      const nextUrl = iframeMatch[1].startsWith("//")
+        ? "https:" + iframeMatch[1]
+        : iframeMatch[1].startsWith("http")
+          ? iframeMatch[1]
+          : new URL(iframeMatch[1], origin).href;
+      return resolvePlayerUrl(nextUrl, origin, depth + 1);
+    }
+  } catch (_) {}
+  return null;
+}
+
+// Raspa la agenda del día de Pelota Libre, PirloTV y TuDeporte.lat
+async function scrapeLatamPortals(tokens, matchTitle) {
+  const found = [];
+
+  await Promise.all(
+    LATAM_PORTALS.map(async portal => {
+      try {
+        const res = await fetch(portal.url, {
+          headers: { "User-Agent": UA_MOBILE, "Referer": portal.referer }
+        });
+        const html = await res.text();
+
+        // Buscar bloques/enlaces que mencionen alguno de los equipos del partido
+        const linkRegex = /<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+        const candidateEmbeds = [];
+
+        for (const m of html.matchAll(linkRegex)) {
+          const href = m[1].trim();
+          const anchorText = m[2].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+          // Revisar también el contexto alrededor del enlace (250 caracteres antes)
+          const startPos = Math.max(0, m.index - 280);
+          const contextText = html.slice(startPos, m.index + m[0].length).replace(/<[^>]+>/g, " ");
+
+          if (isMatchRelevant(contextText, tokens) && /(embed|canal|stream|vivo|eventos|player|r=|watch)/i.test(href)) {
+            const fullHref = href.startsWith("http") ? href : new URL(href, portal.url).href;
+            const channelLabel = detectLatamChannel(`${anchorText} ${href}`);
+            candidateEmbeds.push({ href: fullHref, channelLabel, anchorText });
+          }
+        }
+
+        // Resolver hasta 6 opciones por portal para no demorar la respuesta
+        const limited = candidateEmbeds.slice(0, 6);
+        await Promise.all(
+          limited.map(async item => {
+            const resolved = await resolvePlayerUrl(item.href, portal.referer);
+            if (resolved && resolved.url) {
+              found.push({
+                network: item.channelLabel,
+                sourcePortal: portal.name,
+                eventTitle: matchTitle,
+                league: `Agenda Latina (${portal.name})`,
+                lang: "🇲🇽 Español Latino",
+                quality: "1080p / HD",
+                url: resolved.url,
+                headers: resolved.headers,
+                clearKey: resolved.clearKey,
+                priority: 20 // Máxima prioridad: partido específico en español
+              });
+            }
+          })
+        );
+      } catch (_) {}
+    })
+  );
+
+  return found;
 }
 
 async function fetchAk47EncryptedJson(relativePath) {
@@ -277,110 +363,97 @@ async function fetchAk47EncryptedJson(relativePath) {
   return JSON.parse(decryptAesCbc(text));
 }
 
-async function getStreams(tmdbId, mediaType, season, episode) {
-  const matchTitle = decodeURIComponent(String(tmdbId || "")).replace(/^ak47meta:/, "").trim() || "Transmisión en Vivo";
-  const tokens = extractSearchTokens(tmdbId);
-  const candidates = [];
-  const seenUrls = new Set();
-
-  // 1. Consultar fuente principal cifrada en 3 niveles (alexander-4n8.pages.dev)
+// Carga los canales latinos fijos de AK47 (ESPN, Disney+, Fox, TNT, DSports, Win, TUDN)
+async function fetchAk47LatamChannels(tokens, matchTitle) {
+  const list = [];
   try {
     const events = await fetchAk47EncryptedJson("events.txt");
-    if (Array.isArray(events)) {
-      const visibleCats = events
-        .map(item => (typeof item.cat === "string" ? JSON.parse(item.cat) : item.cat))
-        .filter(c => c && c.visible === true && c.type === "custom" && c.api);
+    if (!Array.isArray(events)) return list;
 
-      await Promise.all(
-        visibleCats.map(async cat => {
-          try {
-            const channels = await fetchAk47EncryptedJson(cat.api);
-            if (!Array.isArray(channels)) return;
+    const visibleCats = events
+      .map(item => (typeof item.cat === "string" ? JSON.parse(item.cat) : item.cat))
+      .filter(c => c && c.visible === true && c.type === "custom" && c.api);
 
-            for (const entry of channels) {
-              const ch = typeof entry.channel === "string" ? JSON.parse(entry.channel) : entry.channel;
-              if (!ch || ch.visible !== true || !ch.links) continue;
+    await Promise.all(
+      visibleCats.map(async cat => {
+        try {
+          const channels = await fetchAk47EncryptedJson(cat.api);
+          if (!Array.isArray(channels)) return;
 
-              const combinedLabel = `${ch.name} ${cat.name}`;
-              if (!matchesQuery(combinedLabel, tokens)) continue;
+          for (const entry of channels) {
+            const ch = typeof entry.channel === "string" ? JSON.parse(entry.channel) : entry.channel;
+            if (!ch || ch.visible !== true || !ch.links) continue;
 
-              const linksArr = await fetchAk47EncryptedJson(ch.links);
-              if (!Array.isArray(linksArr)) continue;
+            const fullLabel = `${ch.name} ${cat.name}`;
+            // Filtrar solo canales latinos/españoles o que coincidan con el partido
+            const isLatam = /(espn|disney|fox|tnt|tudn|dsports|directv|win|tyc|movistar|dazn|gol|canal 5|azteca|lat|esp)/i.test(fullLabel);
+            const matchesEvent = isMatchRelevant(fullLabel, tokens);
+            if (!isLatam && !matchesEvent) continue;
 
-              for (const s of linksArr) {
-                const { url, headers } = parsePipeUrl(s.link);
-                if (!url || seenUrls.has(url)) continue;
-                seenUrls.add(url);
+            const linksArr = await fetchAk47EncryptedJson(ch.links);
+            if (!Array.isArray(linksArr)) continue;
 
-                const network = detectNetworkName(s.name || ch.name, cat.name, url);
-                candidates.push({
-                  network,
-                  eventTitle: ch.name.trim(),
-                  league: cat.name.trim(),
-                  lang: detectLanguage(`${ch.name} ${s.name} ${cat.name}`),
-                  quality: detectQuality(`${ch.name} ${s.name}`),
-                  url,
-                  headers,
-                  clearKey: s.api && s.api.includes(":") ? s.api : null
-                });
-              }
+            for (const s of linksArr) {
+              const { url, headers } = parsePipeUrl(s.link);
+              if (!url || /migu|siamcdn|cctv/i.test(url)) continue;
+
+              const network = detectLatamChannel(`${ch.name} ${s.name || ""} ${cat.name}`);
+              list.push({
+                network,
+                sourcePortal: "AK47 Latino",
+                eventTitle: matchesEvent ? matchTitle : `${ch.name.trim()} (Canal en Vivo)`,
+                league: cat.name.trim(),
+                lang: "🇲🇽 Español Latino",
+                quality: "HD / Full HD",
+                url,
+                headers,
+                clearKey: s.api && s.api.includes(":") ? s.api : null,
+                priority: matchesEvent ? 18 : 10
+              });
             }
-          } catch (_) {}
-        })
-      );
-    }
+          }
+        } catch (_) {}
+      })
+    );
   } catch (_) {}
+  return list;
+}
 
-  // 2. Consultar fuentes M3U complementarias desde el dispositivo
-  await Promise.all(
-    M3U_SOURCES.map(async srcUrl => {
-      try {
-        const res = await fetch(srcUrl, {
-          headers: { "User-Agent": "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36" }
-        });
-        let text = (await res.text()).trim();
-        if (!text.startsWith("#EXTM3U")) {
-          try { text = decryptAesCbc(text); } catch (_) {}
-        }
-        const items = parseM3U(text);
-        for (const it of items) {
-          if (seenUrls.has(it.url)) continue;
-          if (!matchesQuery(`${it.title} ${it.group}`, tokens)) continue;
-          seenUrls.add(it.url);
+async function getStreams(tmdbId, mediaType, season, episode) {
+  const matchTitle = decodeURIComponent(String(tmdbId || "")).replace(/^ak47meta:/, "").trim() || "Partido en Vivo";
+  const tokens = extractTokens(tmdbId);
 
-          const network = detectNetworkName(it.title, it.group, it.url);
-          candidates.push({
-            network,
-            eventTitle: it.title,
-            league: it.group || "Fútbol Internacional",
-            lang: detectLanguage(`${it.title} ${it.group}`),
-            quality: detectQuality(it.title),
-            url: it.url,
-            headers: it.headers,
-            clearKey: null
-          });
-        }
-      } catch (_) {}
-    })
-  );
+  const [portalStreams, ak47Streams] = await Promise.all([
+    scrapeLatamPortals(tokens, matchTitle),
+    fetchAk47LatamChannels(tokens, matchTitle)
+  ]);
 
-  // Ordenar poniendo primero las señales en Español Latino
-  candidates.sort((a, b) => (b.lang.includes("Español") ? 1 : 0) - (a.lang.includes("Español") ? 1 : 0));
+  const combined = [...portalStreams, ...ak47Streams];
+  const seenUrls = new Set();
+  const unique = [];
 
-  // Formatear cada opción numerada con toda la información profesional
-  return candidates.map((c, idx) => {
+  for (const item of combined) {
+    if (!item.url || seenUrls.has(item.url)) continue;
+    seenUrls.add(item.url);
+    unique.push(item);
+  }
+
+  // Ordenar: primero señales directas del partido en Pelota Libre/PirloTV/TuDeporte, luego canales latinos de AK47
+  unique.sort((a, b) => b.priority - a.priority);
+
+  return unique.map((c, idx) => {
     const num = idx + 1;
-    const details = [
-      `📺 Cadena: ${c.network}`,
-      `⚽ Partido: ${c.eventTitle || matchTitle}`,
-      `🏆 Liga / Categoría: ${c.league}`,
+    const description = [
+      `📺 Cadena: ${c.network} (${c.sourcePortal})`,
+      `⚽ Partido: ${c.eventTitle}`,
+      `🏆 Categoría: ${c.league}`,
       `🎙️ Idioma: ${c.lang}  |  🎞️ ${c.quality}`,
-      c.clearKey ? `🔐 DRM ClearKey incluido` : `🟢 Señal directa (IP local)`
+      c.clearKey ? `🔐 DASH ClearKey DRM` : `🟢 Señal directa en español`
     ].join("\n");
 
-    const streamItem = {
+    const streamObj = {
       name: `Opción ${num}\n${c.network}`,
-      title: details,
+      title: description,
       url: c.url,
       quality: c.quality,
       headers: c.headers
@@ -388,10 +461,10 @@ async function getStreams(tmdbId, mediaType, season, episode) {
 
     if (c.clearKey) {
       const [kid, key] = c.clearKey.split(":");
-      streamItem.drm = { clearKeys: { [kid.trim()]: key.trim() } };
+      streamObj.drm = { clearKeys: { [kid.trim()]: key.trim() } };
     }
 
-    return streamItem;
+    return streamObj;
   });
 }
 
