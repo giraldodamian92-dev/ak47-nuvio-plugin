@@ -1,6 +1,18 @@
 const PORTAL_URL = "https://pirlotv.la/home.php";
 const PORTAL_REFERER = "https://pirlotv.la/";
+const PORTAL_LABEL = "Pirlo TV";
 const UA_MOBILE = "Mozilla/5.0 (Linux; Android 13; SM-G991B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36";
+
+function bytesToUtf8(bytes) {
+  let out = "", i = 0;
+  while (i < bytes.length) {
+    const c = bytes[i++];
+    if (c < 128) out += String.fromCharCode(c);
+    else if (c > 191 && c < 224) out += String.fromCharCode(((c & 31) << 6) | (bytes[i++] & 63));
+    else out += String.fromCharCode(((c & 15) << 12) | ((bytes[i++] & 63) << 6) | (bytes[i++] & 63));
+  }
+  return out;
+}
 
 function decodeBase64Text(b64) {
   try {
@@ -22,7 +34,7 @@ function decodeBase64Text(b64) {
       if (c3 !== -1 && clean[i + 2] !== "=") bytes[p++] = ((c2 & 15) << 4) | (c3 >> 2);
       if (c4 !== -1 && clean[i + 3] !== "=") bytes[p++] = ((c3 & 3) << 6) | c4;
     }
-    return new TextDecoder("utf-8").decode(bytes);
+    return bytesToUtf8(bytes);
   } catch (_) {
     return "";
   }
@@ -49,11 +61,12 @@ function detectChannel(text) {
     const m = text.match(rx);
     if (m) return fn(m);
   }
-  return "Señal Pirlo TV";
+  return `Señal ${PORTAL_LABEL}`;
 }
 
 function extractTokens(tmdbId) {
   const raw = decodeURIComponent(String(tmdbId || "")).replace(/^ak47meta:/, "");
+  if (/^\d+$/.test(raw.trim())) return [];
   return raw
     .toLowerCase()
     .replace(/[^a-z0-9áéíóúñ\s]/gi, " ")
@@ -102,31 +115,37 @@ async function resolvePlayerUrl(embedUrl, referer, depth = 0) {
 }
 
 async function getStreams(tmdbId) {
-  const matchTitle = decodeURIComponent(String(tmdbId || "")).replace(/^ak47meta:/, "").trim() || "Evento en Vivo";
+  const rawName = decodeURIComponent(String(tmdbId || "")).replace(/^ak47meta:/, "").trim();
   const tokens = extractTokens(tmdbId);
 
   try {
     const res = await fetch(PORTAL_URL, { headers: { "User-Agent": UA_MOBILE, "Referer": PORTAL_REFERER } });
     const html = await res.text();
-    const embeds = [];
+    const matchedEmbeds = [];
+    const allEmbeds = [];
 
     for (const m of html.matchAll(/<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi)) {
       const href = m[1].trim();
-      const label = m[2].replace(/<[^>]+>/g, " ").trim();
-      const context = html.slice(Math.max(0, m.index - 280), m.index + m[0].length).replace(/<[^>]+>/g, " ").toLowerCase();
+      const label = m[2].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+      if (!/(embed|canal|stream|vivo|eventos|watch|player|r=)/i.test(href)) continue;
 
-      const matches = tokens.length === 0 || tokens.some(t => context.includes(t));
-      if (matches && /(embed|canal|stream|vivo|eventos|watch|player|r=)/i.test(href)) {
-        embeds.push({
-          href: href.startsWith("http") ? href : new URL(href, PORTAL_URL).href,
-          channel: detectChannel(`${label} ${href}`)
-        });
+      const context = html.slice(Math.max(0, m.index - 280), m.index + m[0].length).replace(/<[^>]+>/g, " ");
+      const item = {
+        href: href.startsWith("http") ? href : new URL(href, PORTAL_URL).href,
+        channel: detectChannel(`${label} ${href}`),
+        title: label || rawName || "Evento en Vivo"
+      };
+      allEmbeds.push(item);
+      if (tokens.length > 0 && tokens.some(t => context.toLowerCase().includes(t))) {
+        matchedEmbeds.push(item);
       }
     }
 
+    const targetList = (matchedEmbeds.length > 0 ? matchedEmbeds : allEmbeds).slice(0, 10);
     const results = [];
     const seen = new Set();
-    for (const item of embeds.slice(0, 8)) {
+
+    for (const item of targetList) {
       const resolved = await resolvePlayerUrl(item.href, PORTAL_REFERER);
       if (!resolved || !resolved.url || seen.has(resolved.url)) continue;
       seen.add(resolved.url);
@@ -134,7 +153,7 @@ async function getStreams(tmdbId) {
       const num = results.length + 1;
       const obj = {
         name: `Opción ${num}\n${item.channel}`,
-        title: `📺 Cadena: ${item.channel} (Pirlo TV)\n⚽ Partido: ${matchTitle}\n🎙️ Idioma: 🇲🇽 Español Latino  |  🎞️ 1080p HD`,
+        title: `📺 Cadena: ${item.channel} (${PORTAL_LABEL})\n⚽ Señal: ${item.title}\n🎙️ Idioma: 🇲🇽 Español Latino  |  🎞️ 1080p HD`,
         url: resolved.url,
         quality: "1080p HD",
         headers: resolved.headers
