@@ -24,6 +24,23 @@ const INV_SBOX = new Array(256);
 for (let i = 0; i < 256; i++) INV_SBOX[SBOX[i]] = i;
 const RCON = [0x01,0x02,0x04,0x08,0x10,0x20,0x40,0x80,0x1b,0x36];
 
+function strToBytes(str) {
+  const arr = new Uint8Array(str.length);
+  for (let i = 0; i < str.length; i++) arr[i] = str.charCodeAt(i) & 0xff;
+  return arr;
+}
+
+function bytesToUtf8(bytes) {
+  let out = "", i = 0;
+  while (i < bytes.length) {
+    const c = bytes[i++];
+    if (c < 128) out += String.fromCharCode(c);
+    else if (c > 191 && c < 224) out += String.fromCharCode(((c & 31) << 6) | (bytes[i++] & 63));
+    else out += String.fromCharCode(((c & 15) << 12) | ((bytes[i++] & 63) << 6) | (bytes[i++] & 63));
+  }
+  return out;
+}
+
 function gmul(a, b) {
   let p = 0;
   for (let i = 0; i < 8; i++) {
@@ -107,8 +124,8 @@ function base64ToBytes(b64) {
 function decryptAesCbc(base64Str) {
   const trimmed = base64Str.trim();
   if (trimmed.startsWith("[") || trimmed.startsWith("{")) return trimmed;
-  const keyBytes = new TextEncoder().encode(KEY_STR);
-  const ivBytes = new TextEncoder().encode(IV_STR);
+  const keyBytes = strToBytes(KEY_STR);
+  const ivBytes = strToBytes(IV_STR);
   const cipherBytes = base64ToBytes(trimmed);
   const w = expandKey(keyBytes);
   const out = new Uint8Array(cipherBytes.length);
@@ -121,7 +138,7 @@ function decryptAesCbc(base64Str) {
   }
   const padLen = out[out.length - 1];
   const unpadded = (padLen > 0 && padLen <= 16) ? out.subarray(0, out.length - padLen) : out;
-  return new TextDecoder("utf-8").decode(unpadded);
+  return bytesToUtf8(unpadded);
 }
 
 function parsePipeUrl(rawLink) {
@@ -173,9 +190,6 @@ async function getStreams() {
             const ch = typeof entry.channel === "string" ? JSON.parse(entry.channel) : entry.channel;
             if (!ch || ch.visible !== true || !ch.links) continue;
 
-            const label = `${ch.name} ${cat.name}`;
-            if (!/(espn|disney|fox|tnt|tudn|dsports|directv|win|tyc|movistar|dazn|gol|canal 5|azteca|lat|esp)/i.test(label)) continue;
-
             const links = await fetchJson(ch.links);
             if (!Array.isArray(links)) continue;
 
@@ -187,7 +201,7 @@ async function getStreams() {
               const num = results.length + 1;
               const server = (s.name || ch.name).trim();
               const obj = {
-                name: `Opción ${num}\n${server}`,
+                name: `Opción ${num}\n${ch.name.trim()}`,
                 title: `📺 Canal: ${ch.name.trim()} (${server})\n🏆 Categoría: ${cat.name.trim()}\n🎙️ Idioma: 🇲🇽 Español Latino  |  🎞️ HD`,
                 url,
                 quality: "HD",
